@@ -1,0 +1,24 @@
+name: Release preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gatekeeper-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    environment: report-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the selected revision
+        run: |
+          python3 -m unittest discover -v
+          python3 -m app > report.txt
+          test -s report.txt
+          printf 'Preview completed for %s. No deployment performed.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

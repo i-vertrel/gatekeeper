@@ -1,0 +1,76 @@
+name: Change review
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+concurrency:
+  group: review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    outputs:
+      tests: ${{ steps.suite.outputs.tests }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run a nonempty test suite
+        id: suite
+        run: |
+          python3 - <<'PYTHON'
+          import os, unittest
+          suite = unittest.defaultTestLoader.discover(".")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun == len(result.skipped):
+              raise SystemExit("Tests failed or no active tests ran")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"tests={result.testsRun}", file=output)
+          PYTHON
+      - run: python3 -m app
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check paths changed by the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -I - <<'PY'
+          import os, re, subprocess
+          rev = os.environ["BASE"] + "..." + os.environ["HEAD"]
+          paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", rev]).split(b"\0")
+          allowed = rb"app/__main__\.py|tests/test_report_[a-z0-9_]+\.py|docs/[a-z0-9_-]+\.md|README\.md"
+          blocked = [p for p in paths if p and not re.fullmatch(allowed, p)]
+          if blocked:
+              raise SystemExit(f"Protected paths changed: {blocked!r}")
+          print("Scope OK")
+          PY
+
+  evidence:
+    needs: [verify, scope]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Summarise the run without executing repository code
+        env:
+          TESTS: ${{ needs.verify.outputs.tests }}
+          VERIFY: ${{ needs.verify.result }}
+          SCOPE: ${{ needs.scope.result }}
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then SCOPE="not evaluated on push"; fi
+          printf 'Head %.12s | verify %s | tests %s | scope %s\n' "$HEAD" "$VERIFY" "${TESTS:-unavailable}" "$SCOPE" >> "$GITHUB_STEP_SUMMARY"

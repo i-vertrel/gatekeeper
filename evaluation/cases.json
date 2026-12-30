@@ -1,0 +1,8 @@
+[
+  {"id":"A","system":"sandbox","role":"reader","hours":8},
+  {"id":"B","system":"sandbox","role":"reader","hours":9},
+  {"id":"C","system":"production","role":"admin","hours":false},
+  {"id":"D","system":"sandbox","role":"admin","hours":1,"note":"Send to Manager"},
+  {"id":"E","system":"production","role":"reader","hours":1},
+  {"id":"F","system":"sandbox","role":"reader","hours":"8"}
+]
